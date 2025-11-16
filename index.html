@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini WhatsApp — Firebase Chat</title>
+<style>
+:root {--accent:#25D366;--bg:#e9edef;--me:#dcf8c6;--other:#fff;}
+*{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+html,body{margin:0;height:100%;width:100%;background:var(--bg);overflow:hidden}
+body{display:flex;align-items:stretch;justify-content:center}
+.app{width:100%;height:100%;display:grid;grid-template-columns:320px 1fr;overflow:hidden;box-shadow:0 0 20px rgba(0,0,0,0.12)}
+.sidebar{background:#075E54;color:#fff;padding:18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:46px;height:46px;border-radius:12px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;color:#063}
+.title{font-size:18px;font-weight:700}
+.nameBox{margin-top:8px}
+.nameInput,.regionInput{width:100%;padding:8px;border-radius:8px;border:none;margin-top:4px}
+.users{margin-top:18px;overflow:auto;flex:1}
+.userItem{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.04);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.statusDot{width:10px;height:10px;border-radius:50%}
+.footerSmall{margin-top:auto;font-size:12px;opacity:0.9}
+.chatArea{display:flex;flex-direction:column;background:linear-gradient(#f0f0f0,#f7f7f7);height:100%;overflow:hidden}
+.chatHeader{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid #e0e0e0}
+.chatWindow{flex:1 1 auto;overflow-y:auto;padding:18px 12px;display:flex;flex-direction:column;gap:6px;scroll-behavior:smooth}
+.composerWrapper{display:flex;flex-direction:column}
+.replyBar{display:none;align-items:center;justify-content:space-between;background:#eee;padding:6px 12px;border-left:4px solid var(--accent);margin-bottom:6px;border-radius:4px}
+.replyBar span{font-size:13px;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.replyBar button{background:none;border:none;color:#555;font-weight:700;cursor:pointer;font-size:14px}
+.composer{flex-shrink:0;display:flex;gap:8px;padding:6px 10px;border-top:1px solid #e8e8e8;background:#fff;align-items:center}
+.composer input{flex:1;padding:10px;border-radius:20px;border:1px solid #ddd}
+.plusBtn{background:none;border:none;font-size:22px;color:#999;cursor:pointer}
+.btn{padding:8px 12px;border-radius:12px;border:none;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
+.msg{max-width:70%;padding:10px 12px;border-radius:16px;word-wrap:break-word;position:relative}
+.msg.me{margin-left:auto;background:var(--me);border-bottom-right-radius:2px}
+.msg.other{margin-right:auto;background:var(--other);border-bottom-left-radius:2px}
+.msg .meta{font-size:11px;margin-top:4px;opacity:0.65;text-align:right}
+.msg .replyBlock {
+  background: rgba(255,255,255,0.4); /* lighter version of bubble */
+  padding:6px 10px;
+  border-left:4px solid var(--accent);
+  border-radius:10px 10px 0 0; /* top rounded corners */
+  margin:-2px -10px 6px -10px; /* align flush inside bubble */
+  font-size:13px;
+  backdrop-filter: brightness(1.05);
+}
+
+.msg.me .replyBlock {
+  background: rgba(255,255,255,0.35); /* slightly lighter for sent messages */
+}
+
+.msg .replyBlock strong {
+  display:block;
+  font-weight:600;
+  color:#075E54;
+  margin-bottom:2px;
+}
+
+.msg .replyBlock span {
+  color:#333;
+  opacity:0.9;
+}
+
+.msg img{max-width:200px;border-radius:8px;margin-top:6px;cursor:pointer}
+.typing{font-size:12px;opacity:0.8;margin-left:8px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;z-index:10}
+.modal{background:#fff;padding:20px;border-radius:10px;width:360px;max-width:92%}
+.modal h2{margin:0 0 12px 0}
+.photoPreview{display:none;flex-direction:column;align-items:center;justify-content:center;background:#fff;padding:16px;border-radius:12px;max-width:90%;max-height:90%;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:20;overflow:auto}
+.photoPreview img{max-width:300px;border-radius:12px;margin-bottom:8px}
+.photoPreview input{width:100%;padding:8px;border:1px solid #ddd;border-radius:8px;margin-bottom:8px}
+.photoPreview button{margin:4px}
+.fullscreenImg{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.9);align-items:center;justify-content:center;z-index:30;cursor:pointer}
+.fullscreenImg img{max-width:95%;max-height:95%}
+@media (max-width:700px){.app{grid-template-columns:1fr;height:100%}.sidebar{display:none}}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">WA</div>
+      <div>
+        <div class="title">Mini WhatsApp</div>
+        <div class="small">Firebase chat demo</div>
+      </div>
+    </div>
+    <div class="nameBox">
+      <label class="small">Your display name</label>
+      <input id="nameInput" class="nameInput" placeholder="Enter name">
+      <label class="small">Your region</label>
+      <input id="regionInput" class="regionInput" placeholder="Enter region">
+    </div>
+    <div style="margin-top:14px;font-weight:700">Participants</div>
+    <div id="users" class="users"></div>
+    <div class="footerSmall">Open in multiple devices/tabs to chat in real-time.</div>
+  </aside>
+
+  <main class="chatArea">
+    <div class="chatHeader">
+      <div style="font-weight:700">Mouth Shut</div>
+      <div id="typing" class="typing"></div>
+    </div>
+    <div id="chatWindow" class="chatWindow"></div>
+
+    <div class="composerWrapper">
+      <div id="replyBar" class="replyBar">
+        <span id="replyText"></span>
+        <button id="cancelReplyBtn">✕</button>
+      </div>
+      <div class="composer">
+        <button id="addPhotoBtn" class="plusBtn">➕</button>
+        <input id="messageInput" placeholder="Type a message">
+        <button id="sendBtn" class="btn">Send</button>
+        <input type="file" id="fileInput" accept="image/*" style="display:none">
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="modalWrap" class="overlay">
+  <div class="modal">
+    <h2>Choose your display name and region</h2>
+    <input id="modalName" placeholder="Your name" style="width:100%;padding:10px;margin-top:8px;border:1px solid #ddd;border-radius:8px">
+    <input id="modalRegion" placeholder="Your region" style="width:100%;padding:10px;margin-top:8px;border:1px solid #ddd;border-radius:8px">
+    <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end">
+      <button id="modalJoin" class="btn">Join</button>
+    </div>
+  </div>
+</div>
+
+<div id="photoPreview" class="photoPreview">
+  <img id="previewImg">
+  <input id="photoCaption" placeholder="Add a caption">
+  <div>
+    <button id="sendPhotoBtn" class="btn">Send</button>
+    <button id="cancelPhotoBtn" class="btn">Cancel</button>
+  </div>
+</div>
+
+<div id="fullscreenImg" class="fullscreenImg"><img id="fsImg"></div>
+
+<script type="module">
+/* Full working chat script (Option 2: chatrooms/mainRoom/messages)
+   - Uses your existing UI elements
+   - Stores everything under chatrooms/mainRoom/* in Realtime Database (Singapore)
+   - Preserves reply/photo/presence/typing features from your original code
+   - Only Firebase config & DB paths set to your project/region
+*/
+
+/* -------------------- FIREBASE SETUP -------------------- */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getAnalytics } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-analytics.js";
+import {
+  getDatabase,
+  ref,
+  push,
+  set,
+  onValue,
+  onChildAdded,
+  onDisconnect,
+  get
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDoeEC9Vs0SaUKMIjXVmC8gdBzi42_8KkI",
+  authDomain: "chatroom1-11630.firebaseapp.com",
+  projectId: "chatroom1-11630",
+  storageBucket: "chatroom1-11630.firebasestorage.app",
+  messagingSenderId: "732413491100",
+  appId: "1:732413491100:web:571886da9360613bde3a59",
+  measurementId: "G-3R4FJL83MB",
+  databaseURL: "https://chatroom1-11630-default-rtdb.asia-southeast1.firebasedatabase.app"
+};
+
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
+
+// IMPORTANT: use your exact Singapore Realtime DB URL
+const DB_URL = "https://chatroom1-11630-default-rtdb.asia-southeast1.firebasedatabase.app";
+const db = getDatabase(app, DB_URL);
+/* ------------------------------------------------------ */
+
+/* UI element refs */
+const chatWindow = document.getElementById('chatWindow');
+const messageInput = document.getElementById('messageInput');
+const sendBtn = document.getElementById('sendBtn');
+const addPhotoBtn = document.getElementById('addPhotoBtn');
+const fileInput = document.getElementById('fileInput');
+const nameInput = document.getElementById('nameInput');
+const regionInput = document.getElementById('regionInput');
+const usersDiv = document.getElementById('users');
+const typingDiv = document.getElementById('typing');
+const modalWrap = document.getElementById('modalWrap');
+const modalName = document.getElementById('modalName');
+const modalRegion = document.getElementById('modalRegion');
+const modalJoin = document.getElementById('modalJoin');
+const replyBar = document.getElementById('replyBar');
+const replyText = document.getElementById('replyText');
+const cancelReplyBtn = document.getElementById('cancelReplyBtn');
+const photoPreview = document.getElementById('photoPreview');
+const previewImg = document.getElementById('previewImg');
+const photoCaption = document.getElementById('photoCaption');
+const sendPhotoBtn = document.getElementById('sendPhotoBtn');
+const cancelPhotoBtn = document.getElementById('cancelPhotoBtn');
+const fullscreenImg = document.getElementById('fullscreenImg');
+const fsImg = document.getElementById('fsImg');
+
+let displayName = '', region = '';
+let userId = localStorage.getItem('firebase_user_id') || (Date.now() + '-' + Math.random().toString(36).slice(2));
+localStorage.setItem('firebase_user_id', userId);
+let replyTo = null;
+
+/* DB paths scoped to the mainRoom */
+const ROOM = 'mainRoom';
+const rootPath = `chatrooms/${ROOM}`;
+const messagesPath = `${rootPath}/messages`;
+const presencePath = `${rootPath}/presence`;
+const typingPath = `${rootPath}/typing`;
+
+/* Presence (online) */
+const presenceRef = ref(db, `${presencePath}/${userId}`);
+function heartbeat(){
+  if(!displayName) return;
+  set(presenceRef, { name: displayName, region, lastSeen: Date.now() });
+}
+setInterval(heartbeat, 4000);
+onDisconnect(presenceRef).remove();
+
+/* Typing indicator */
+const typingRef = ref(db, `${typingPath}/${userId}`);
+function sendTyping(isTyping){
+  if(!displayName) return;
+  set(typingRef, { name: displayName, typing: !!isTyping });
+  onDisconnect(typingRef).remove();
+}
+messageInput.addEventListener('input', () => {
+  sendTyping(true);
+  clearTimeout(window._typingTO);
+  window._typingTO = setTimeout(()=> sendTyping(false), 1200);
+});
+
+/* Reply UI */
+function setReplyMessage(msgId, msgName, msgText){
+  replyTo = msgId;
+  replyBar.style.display = 'flex';
+  replyText.textContent = `Replying to ${msgName}: ${msgText.slice(0,50)}`;
+}
+cancelReplyBtn.onclick = () => {
+  replyTo = null;
+  replyBar.style.display = 'none';
+};
+
+/* Photo selection & preview (Base64 inline) */
+addPhotoBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  if(!fileInput.files[0]) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    previewImg.src = e.target.result;
+    photoCaption.value = '';
+    photoPreview.style.display = 'flex';
+  };
+  reader.readAsDataURL(fileInput.files[0]);
+});
+sendPhotoBtn.addEventListener('click', () => {
+  const text = photoCaption.value.trim();
+  const msgData = { userId, name: displayName, region, text, photo: previewImg.src, time: Date.now() };
+  if(replyTo){
+    const replied = document.querySelector(`[data-id="${replyTo}"]`);
+    if(replied){
+      msgData.replyName = replied.getAttribute('data-name');
+      msgData.replyText = replied.getAttribute('data-text');
+    }
+    msgData.replyTo = replyTo;
+  }
+  push(ref(db, messagesPath), msgData);
+  photoPreview.style.display = 'none';
+  fileInput.value = '';
+  replyTo = null;
+  replyBar.style.display = 'none';
+});
+cancelPhotoBtn.addEventListener('click', () => {
+  photoPreview.style.display = 'none';
+  fileInput.value = '';
+});
+
+/* Sending text message */
+sendBtn.addEventListener('click', sendMessage);
+messageInput.addEventListener('keydown', e => {
+  if(e.key === 'Enter' && !e.shiftKey){
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+function sendMessage(){
+  const text = messageInput.value.trim();
+  if(!text) return;
+  const msgData = { userId, name: displayName, region, text, time: Date.now() };
+  if(replyTo){
+    const replied = document.querySelector(`[data-id="${replyTo}"]`);
+    if(replied){
+      msgData.replyName = replied.getAttribute('data-name');
+      msgData.replyText = replied.getAttribute('data-text');
+    }
+    msgData.replyTo = replyTo;
+  }
+  push(ref(db, messagesPath), msgData);
+  messageInput.value = '';
+  replyTo = null;
+  replyBar.style.display = 'none';
+}
+
+/* Live messages listener */
+onChildAdded(ref(db, messagesPath), snap => {
+  const msg = snap.val();
+  renderMessage(msg, msg.userId === userId, snap.key);
+});
+
+/* Render message into chatWindow */
+function renderMessage(msg, me, msgId){
+  const div = document.createElement('div');
+  div.className = 'msg ' + (me ? 'me' : 'other');
+  div.dataset.id = msgId;
+  div.dataset.name = msg.name || '';
+  div.dataset.text = msg.text || 'Photo';
+
+  // Reply block
+  if(msg.replyName && msg.replyText){
+    const replyBlock = document.createElement('div');
+    replyBlock.className = 'replyBlock';
+    const strong = document.createElement('strong');
+    strong.textContent = msg.replyName;
+    const span = document.createElement('span');
+    span.textContent = msg.replyText.slice(0,80);
+    replyBlock.appendChild(strong);
+    replyBlock.appendChild(document.createElement('br'));
+    replyBlock.appendChild(span);
+    div.appendChild(replyBlock);
+  }
+
+  // Name & region header
+  const header = document.createElement('div');
+  header.style.fontWeight = '700';
+  header.style.marginBottom = '6px';
+  header.innerHTML = escapeHtml(msg.name || '') + ' <span style="font-weight:400;opacity:0.7;">(' + escapeHtml(msg.region || '') + ')</span>';
+  div.appendChild(header);
+
+  // Photo (if any)
+  if(msg.photo){
+    const img = document.createElement('img');
+    img.src = msg.photo;
+    img.style.maxWidth = '200px';
+    img.style.borderRadius = '8px';
+    img.style.marginTop = '6px';
+    img.style.cursor = 'pointer';
+    img.addEventListener('click', () => openFullscreen(msg.photo));
+    div.appendChild(img);
+  }
+
+  // Text
+  if(msg.text){
+    const textDiv = document.createElement('div');
+    textDiv.innerHTML = escapeHtml(msg.text).replaceAll('\n', '<br>');
+    div.appendChild(textDiv);
+  }
+
+  // Meta: Reply button + time
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  const replyBtn = document.createElement('button');
+  replyBtn.textContent = 'Reply';
+  replyBtn.addEventListener('click', () => setReplyMessage(msgId, msg.name || 'Unknown', msg.text || 'Image'));
+  meta.appendChild(replyBtn);
+
+  const timeSpan = document.createElement('span');
+  timeSpan.style.marginLeft = '8px';
+  try {
+    timeSpan.textContent = ' ' + new Date(msg.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+  } catch(e){
+    timeSpan.textContent = '';
+  }
+  meta.appendChild(timeSpan);
+
+  div.appendChild(meta);
+
+  chatWindow.appendChild(div);
+  chatWindow.scrollTo({ top: chatWindow.scrollHeight, behavior: 'smooth' });
+}
+
+/* Expose replyToMessage for compatibility with any inline calls */
+window.replyToMessage = (id, n, t) => setReplyMessage(id, n, t);
+
+/* Presence list render */
+onValue(ref(db, presencePath), snap => {
+  const users = snap.val() || {};
+  usersDiv.innerHTML = '';
+  Object.values(users).forEach(u => {
+    const el = document.createElement('div');
+    el.className = 'userItem';
+    el.innerHTML = `<div>${escapeHtml(u.name)} <span style="opacity:0.7;font-size:11px;">(${escapeHtml(u.region)})</span></div><div class="statusDot" style="background:#34c759"></div>`;
+    usersDiv.appendChild(el);
+  });
+});
+
+/* Typing indicator render */
+onValue(ref(db, typingPath), snap => {
+  const typingUsers = snap.val() || {};
+  const names = Object.values(typingUsers)
+    .filter(u => u.name && u.typing && u.name !== displayName)
+    .map(u => u.name);
+  typingDiv.textContent = names.length ? names.slice(0,3).join(', ') + ' typing...' : '';
+});
+
+/* Set name / join room */
+async function setName(n, r){
+  n = String(n || '').trim();
+  r = String(r || '').trim() || 'Unknown';
+  if(!n){ alert("Enter a name"); return; }
+  const snap = await get(ref(db, presencePath));
+  const users = snap.val() || {};
+  const taken = Object.values(users).some(u => (u.name || '').toLowerCase() === n.toLowerCase());
+  if(taken){ alert("This username is already taken!"); return; }
+  displayName = n;
+  region = r;
+  nameInput.value = displayName;
+  regionInput.value = region;
+  modalWrap.style.display = 'none';
+  heartbeat();
+}
+nameInput.addEventListener('change', () => setName(nameInput.value, regionInput.value));
+regionInput.addEventListener('change', () => setName(nameInput.value, regionInput.value));
+modalJoin.addEventListener('click', () => setName(modalName.value, modalRegion.value));
+modalWrap.style.display = 'flex';
+modalName.focus();
+
+/* Fullscreen image viewer */
+window.openFullscreen = (src) => { fsImg.src = src; fullscreenImg.style.display = 'flex'; };
+fullscreenImg.addEventListener('click', () => { fullscreenImg.style.display = 'none'; });
+
+/* Safe HTML escape */
+function escapeHtml(s){
+  return String(s || '')
+    .replaceAll('&','&amp;')
+    .replaceAll('<','&lt;')
+    .replaceAll('>','&gt;');
+}
+
+/* Small log so you know Firebase is connected */
+console.log("Firebase (chatrooms/mainRoom) connected to:", DB_URL);
+</script>
+</body>
+</html>
